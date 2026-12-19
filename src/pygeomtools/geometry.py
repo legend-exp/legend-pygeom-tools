@@ -129,6 +129,51 @@ def check_materials(registry: geant4.Registry) -> None:
             )
 
 
+def _fnv1a_name_hash(name: str | bytes, fold: bool) -> int:
+    """FNV-1a name hash, as used by remage for process and volume names.
+
+    Copied from ``remage.utils.fnv1a_name_hash``. This has to be kept in sync with the
+    hash used by remage for volume names in output tables.
+
+    With ``fold=False``, the full 32-bit hash is returned, cast to a signed 32-bit integer
+    (as stored in the remage output); otherwise it is xor-folded down to 16 bit.
+    """
+    bs = name.encode("utf-8") if isinstance(name, str) else name
+
+    hash_value = 0x811C9DC5
+    for b in bs:
+        hash_value ^= b
+        hash_value = (hash_value * 0x01000193) & 0xFFFFFFFF
+
+    if not fold:
+        return hash_value - (1 << 32) if hash_value & 0x80000000 else hash_value
+    # xor-fold down to 16 bit.
+    return (hash_value >> 16) ^ (hash_value & 0xFFFF)
+
+
+def check_volume_name_hashes(registry: geant4.Registry) -> None:
+    """Warn if the FNV-1a hashes of physical volume names collide.
+
+    remage stores volume names as 32-bit FNV-1a hashes in its output tables; colliding
+    hashes would make it impossible to map the output back to a unique volume.
+    """
+    hashes: dict[int, list[str]] = {}
+    for name in registry.physicalVolumeDict:
+        hashes.setdefault(_fnv1a_name_hash(name, fold=False), []).append(name)
+
+    collisions = {
+        f"{h & 0xFFFFFFFF:#010x}": names
+        for h, names in hashes.items()
+        if len(names) > 1
+    }
+    if collisions:
+        warnings.warn(
+            f"FNV-1a hash collisions between physical volume names: {collisions}",
+            RuntimeWarning,
+            stacklevel=1,
+        )
+
+
 def _normalize_surface_type(opt_surf: geant4.solid.OpticalSurface) -> str:
     """Return the surface type as a string, resolving numeric GDML type indices."""
     t = opt_surf.osType

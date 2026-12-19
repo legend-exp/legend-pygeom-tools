@@ -4,7 +4,12 @@ import numpy as np
 import pyg4ometry.geant4 as g4
 import pytest
 
-from pygeomtools.geometry import check_materials, get_approximate_volume
+from pygeomtools.geometry import (
+    _fnv1a_name_hash,
+    check_materials,
+    check_volume_name_hashes,
+    get_approximate_volume,
+)
 
 
 @pytest.fixture
@@ -72,3 +77,32 @@ def test_approximate_volume():
 
     assert np.isclose(get_approximate_volume(det).m, 0.1 * 0.5 * 0.5)
     assert np.isclose(get_approximate_volume(scint1).m, 0.5 - (0.1 * 0.5 * 0.5))
+
+
+def test_fnv1a_name_hash():
+    # reference values for the 32-bit FNV-1a hash.
+    assert _fnv1a_name_hash("", fold=False) == 0x811C9DC5 - (1 << 32)
+    assert _fnv1a_name_hash("a", fold=False) & 0xFFFFFFFF == 0xE40C292C
+    assert _fnv1a_name_hash(b"a", fold=False) == _fnv1a_name_hash("a", fold=False)
+    assert _fnv1a_name_hash("a", fold=True) == 0xE40C ^ 0x292C
+
+
+def _registry_with_pvs(names):
+    reg = g4.Registry()
+    world_s = g4.solid.Box("world", 10, 10, 10, reg)
+    world_l = g4.LogicalVolume(world_s, "G4_Galactic", "world", reg)
+    reg.setWorld(world_l)
+    box_s = g4.solid.Box("box", 1, 1, 1, reg)
+    box_l = g4.LogicalVolume(box_s, "G4_Galactic", "box", reg)
+    for i, name in enumerate(names):
+        g4.PhysicalVolume([0, 0, 0], [2 * i, 0, 0], box_l, name, world_l, reg)
+    return reg
+
+
+def test_volume_name_hashes(recwarn):
+    check_volume_name_hashes(_registry_with_pvs(["det1", "det2"]))
+    assert not [w for w in recwarn if "FNV-1a" in str(w.message)]
+
+    # "costarring" and "liquid" are a known FNV-1a 32-bit collision.
+    with pytest.warns(RuntimeWarning, match="FNV-1a hash collisions"):
+        check_volume_name_hashes(_registry_with_pvs(["costarring", "liquid"]))
