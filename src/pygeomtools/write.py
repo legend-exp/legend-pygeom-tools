@@ -19,6 +19,7 @@ def _run_all_checks(
         visualization.write_color_auxvals(reg)
     geometry.check_registry_sanity(reg, reg)
     geometry.check_optical_surfaces(reg)
+    geometry.check_volume_name_hashes(reg)
 
 
 def write_pygeom(
@@ -48,6 +49,7 @@ def write_pygeom(
     .visualization.write_color_auxvals
     .geometry.check_registry_sanity
     .geometry.check_optical_surfaces
+    .geometry.check_volume_name_hashes
     """
     _run_all_checks(reg, write_vis_auxvals, ignore_duplicate_uids)
 
